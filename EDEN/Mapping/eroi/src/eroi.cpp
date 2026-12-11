@@ -897,8 +897,17 @@ void EroiGrid::LazySampleCallback(const ros::TimerEvent &e){
 }
 
 bool EroiGrid::StrongCheckViewpoint(const int &f_id, const int &v_id, const bool &allow_unknown){
-    Eigen::Vector4d vp_pose;
-    Eigen::Vector3d vp_pos;
+    if(f_id < 0 || f_id >= static_cast<int>(EROI_.size()) ||
+       v_id < 0 || v_id >= static_cast<int>(vps_.size()) ||
+       v_id >= static_cast<int>(EROI_[f_id].local_vps_.size())){
+        return false;
+    }
+    if(EROI_[f_id].f_state_ >= 2 || EROI_[f_id].local_vps_[v_id] == 2) return false;
+
+    Eigen::Vector4d vp_pose = vps_[v_id];
+    vp_pose.head(3) += EROI_[f_id].center_;
+    Eigen::Vector3d vp_pos = vp_pose.head(3);
+
     // bbx intersect with local bbx
     for(int dim = 0; dim < 3; dim++){
         if(EROI_[f_id].up_(dim) + 0.05 < LRM_->local_map_lowbd_(dim) || EROI_[f_id].down_(dim) + 0.05 > LRM_->local_map_upbd_(dim)){
@@ -907,19 +916,11 @@ bool EroiGrid::StrongCheckViewpoint(const int &f_id, const int &v_id, const bool
     }
     if(!LRM_->InsideLocalMap(vp_pos)) return true;
 
-
-
-
-    // if(!LRM_->InsideLocalMap(EROI_[f_id].center_)) return true;
-    if(EROI_[f_id].f_state_ >= 2 || EROI_[f_id].local_vps_[v_id] == 2) return false;
-    vp_pose = vps_[v_id];
-    vp_pose.head(3) += EROI_[f_id].center_;
-
     // if(!GetVp(f_id, v_id, vp_pose)) return false;
     auto &frontier = EROI_[f_id];
 
     // block check
-    Eigen::Vector3d pos = vp_pose.block(0, 0, 3, 1);
+    Eigen::Vector3d pos = vp_pos;
     if(allow_unknown && BM_->PosBBXOccupied(pos, Robot_size_)) {
         ROS_WARN("occ");
         return false;
@@ -1121,19 +1122,21 @@ void EroiGrid::GetReachVps(const Eigen::Vector4d &vp, double dp, double dy, list
     if(!InsideExpMap(p)) return;
     Eigen::Vector3i gid3, diff, nid3;
     Eigen::Vector3d vp_pos;
-    uint32_t idx, nidx;
-    idx = Pos2Idx(p);
-    if(!Idx2Posi(idx, gid3)){
+    int idx = Pos2Idx(p);
+    if(idx < 0) return;
+    if(Idx2Posi(static_cast<uint32_t>(idx), gid3)){
         for(diff(0) = -1; diff(0) < 2; diff(0)++){
             for(diff(1) = -1; diff(1) < 2; diff(1)++){
                 for(diff(2) = -1; diff(2) < 2; diff(2)++){
                     nid3 = diff + gid3;
-                    nidx = Posi2Idx(nid3);
-                    if(nidx == -1) continue;
-                    for(uint8_t i = 0; i < vps_.size(); i++){
+                    int nidx = Posi2Idx(nid3);
+                    if(nidx < 0 || nidx >= static_cast<int>(EROI_.size())) continue;
+                    if(EROI_[nidx].f_state_ != 1) continue;
+                    for(size_t i = 0; i < vps_.size() && i < EROI_[nidx].local_vps_.size() && i <= 255; i++){
+                        if(EROI_[nidx].local_vps_[i] == 2) continue;
                         vp_pos = EROI_[nidx].center_ + vps_[i].head(3);
-                        if((p - vp_pos).norm() < dp && abs(YawDiff(vps_[i](3), vp(3)))){
-                            reached_vps.emplace_back(nidx, i);
+                        if((p - vp_pos).norm() < dp && std::abs(YawDiff(vps_[i](3), vp(3))) < dy){
+                            reached_vps.emplace_back(static_cast<uint32_t>(nidx), static_cast<uint8_t>(i));
                         }
                     }
                 }

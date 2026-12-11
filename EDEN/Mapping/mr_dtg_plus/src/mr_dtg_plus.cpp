@@ -573,10 +573,11 @@ void MultiDtgPlus::BfUpdate(const Eigen::Vector3d &robot_pos){
 
     /* clear dead hfedges, those fns that are not connected to local hns */
     list<f_ptr> F_list; 
-    GetFnodesBBX(LRM_->local_map_lowbd_, LRM_->local_map_upbd_, F_list);
+    GetFnodesBBX(LRM_->local_map_upbd_, LRM_->local_map_lowbd_, F_list);
     list<Eigen::Vector3d> path_f;
     for(auto &f : F_list){
         if(f->hf_edge_ == NULL) continue;
+        if(f->hf_edge_->e_flag_ & 1) continue;
         f->hf_edge_->e_flag_ |= 1;
         int s = LRM_->PathCheck(f->hf_edge_->path_, true);
         if(s == 2){
